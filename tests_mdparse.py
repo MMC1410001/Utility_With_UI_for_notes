@@ -23,6 +23,10 @@ INLINE_CASES = [
     # Bold wrapping code spans that themselves contain asterisks.
     ("- **`import *`** - wildcard", "- import * - wildcard"),
     ("**`*args`/`**kwargs` are conventions**", "*args/**kwargs are conventions"),
+    # Links keep their target in plain text; indexing then calling stays text.
+    ("see [Slides](https://x.com/s.pdf) now", "see Slides (https://x.com/s.pdf) now"),
+    ("[local](../resources/a%20b.zip)", "local (../resources/a%20b.zip)"),
+    ("call funcs[0](3) here", "call funcs[0](3) here"),
 ]
 
 TABLE_MD = "| A | B |\n|---|---|\n| 1 | 2 |\n"

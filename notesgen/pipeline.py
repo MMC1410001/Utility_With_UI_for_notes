@@ -30,6 +30,7 @@ from . import ingest
 from . import links as links_mod
 from . import outputs as outputs_mod
 from . import pdf as pdf_mod
+from . import resources as resources_mod
 from .assemble import MAX_WORDS_PER_DOC
 from .discover import course_name, discover, flatten
 from .glossary import Glossary
@@ -107,6 +108,7 @@ class RunOptions:
     glossary: Path | None = None
     config_dir: Path | None = None
     keep_going: bool = False
+    resources: bool = True
 
     @property
     def filtered(self) -> bool:
@@ -229,12 +231,22 @@ def run(
     spent_before = manifest.total_cost
     image_cache = None if opts.no_images else course.image_cache
 
+    res_data = resources_mod.load(course.course_dir) if opts.resources else {}
+
     try:
+        # Udemy's file links expire within hours, so fetch before writing notes.
+        if res_data:
+            _download_resources(course, sections, manifest, res_data, result)
+
         _generate(course, sections, manifest, opts, result, progress, should_cancel)
 
         if "diagrams" in wanted:
             events.check(should_cancel)
             _diagrams(course, sections, manifest, opts, result, progress, should_cancel)
+
+        if res_data:
+            events.check(should_cancel)
+            _publish_resources(course, sections, manifest, res_data, wanted, opts, result)
 
         if "docx" in wanted:
             events.check(should_cancel)
@@ -320,6 +332,35 @@ def _diagrams(course, sections, manifest, opts, result, progress, should_cancel)
     result.failed += stats.get("failed", 0)
     print(f"\n  diagrams: {stats}")
     events.stage(progress, "diagrams", "done")
+
+
+def _download_resources(course, sections, manifest, data, result):
+    print(f"\nDownloading the instructor's files for {course.name}")
+    stats = resources_mod.download(data, sections, course.root, manifest)
+    result.stats["resources"] = stats
+    print(f"  files: {stats}")
+    if stats["failed"]:
+        result.errors.append(
+            f"{stats['failed']} resource file(s) could not be downloaded; "
+            "the notes link those lectures on Udemy instead"
+        )
+
+
+def _publish_resources(course, sections, manifest, data, wanted, opts, result):
+    """Upload files when publishing to Drive, then write each lecture's links."""
+    if any(o in wanted for o in DRIVE_OUTPUTS):
+        config_dir = Path(opts.config_dir or DEFAULT_GDOCS_CONFIG).expanduser()
+        print("\nUploading the instructor's files to Drive")
+        stats = resources_mod.upload(data, sections, course.root, manifest,
+                                     course.name, config_dir)
+        result.stats.setdefault("resources", {}).update(
+            {f"drive_{k}": v for k, v in stats.items()})
+        print(f"  files: {stats}")
+        if stats["failed"]:
+            result.errors.append(f"{stats['failed']} resource file(s) could not be uploaded")
+    n = resources_mod.write_sidecars(data, sections, course.md_root, course.root,
+                                     course.course_dir, manifest)
+    print(f"  resources listed for {n} lecture(s)")
 
 
 def _docx(course, sections, opts, result, image_cache, progress):

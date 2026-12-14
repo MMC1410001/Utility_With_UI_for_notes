@@ -13,11 +13,12 @@ from pathlib import Path
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml.ns import qn
 from docx.enum.text import WD_ALIGN_PARAGRAPH as _ALIGN
 from docx.shared import Inches, Pt, RGBColor
 
-from .mdparse import normalise_heading_levels, parse_blocks, parse_inline
+from .mdparse import link_parts, normalise_heading_levels, parse_blocks, parse_inline
 
 CODE_FONT = "Consolas"
 CODE_SHADE = "F2F3F5"
@@ -36,6 +37,9 @@ def _shade(paragraph, fill: str) -> None:
 def _add_inline(paragraph, text: str, *, base_italic: bool = False) -> None:
     """Render **bold**, *italic* and `code` spans into a paragraph."""
     for kind, span in parse_inline(text):
+        if kind == "link":
+            _add_link(paragraph, *link_parts(span))
+            continue
         run = paragraph.add_run(span)
         if kind in ("code", "boldcode"):
             run.font.name = CODE_FONT
@@ -48,6 +52,28 @@ def _add_inline(paragraph, text: str, *, base_italic: bool = False) -> None:
             run.italic = True
         if base_italic:
             run.italic = True
+
+
+def _add_link(paragraph, text: str, url: str) -> None:
+    """A clickable hyperlink. Google Docs keeps it when it converts the file."""
+    rel = paragraph.part.relate_to(url, RT.HYPERLINK, is_external=True)
+    link = OxmlElement("w:hyperlink")
+    link.set(qn("r:id"), rel)
+    run = OxmlElement("w:r")
+    props = OxmlElement("w:rPr")
+    color = OxmlElement("w:color")
+    color.set(qn("w:val"), "1155CC")
+    underline = OxmlElement("w:u")
+    underline.set(qn("w:val"), "single")
+    props.append(color)
+    props.append(underline)
+    run.append(props)
+    t = OxmlElement("w:t")
+    t.text = text
+    t.set(qn("xml:space"), "preserve")
+    run.append(t)
+    link.append(run)
+    paragraph._p.append(link)
 
 
 def _add_code_block(doc, code_lines: list[str]) -> None:

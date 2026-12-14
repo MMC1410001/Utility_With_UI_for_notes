@@ -19,6 +19,7 @@ captured the other way.
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,6 +30,8 @@ NO_TRANSCRIPT = "[No transcript available for this lecture]"
 # Written beside a fetched course so later runs can recognise it and reuse it
 # instead of opening a browser again.
 SOURCE_MARKER = ".source"
+# Each lecture's attached files and links, keyed by lecture slug; see resources.py.
+RESOURCES_FILE = "_resources.json"
 HEADER = "Course: {course}\nChapter: {chapter}\nLecture: {lecture}\n" + "-" * 40 + "\n\n"
 
 # The separator `HEADER` ends with, used to strip it back off again.
@@ -79,6 +82,7 @@ def write_tree(
     chapter_dir: Path | None = None
     chapter_title = "Course Content"
     written = missing = 0
+    resources: dict[str, dict] = {}
 
     for item in items:
         kind = item.get("_class")
@@ -113,9 +117,19 @@ def write_tree(
             HEADER.format(course=course, chapter=chapter_title, lecture=title) + body + "\n",
             encoding="utf-8",
         )
+        if item.get("resources"):
+            resources[f"{chapter_dir.name}/{path.stem}"] = {
+                "lecture_id": item.get("id"),
+                "resources": item["resources"],
+            }
         if on_lecture is not None:
             on_lecture(chapter_no, lecture_no, title, absent)
 
+    res_file = root / RESOURCES_FILE
+    if resources:
+        res_file.write_text(json.dumps(resources, indent=2), encoding="utf-8")
+    else:
+        res_file.unlink(missing_ok=True)
     write_combined(root, course)
     return root, written, missing
 

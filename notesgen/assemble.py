@@ -93,7 +93,13 @@ def section_parts(md_root: Path, section: Section) -> list[str]:
     for lec in section.lectures:
         p = md_path(md_root, lec)
         if p.exists():
-            parts.append(p.read_text(encoding="utf-8"))
+            text = p.read_text(encoding="utf-8")
+            # The instructor's files and links, kept apart from the notes so
+            # they can change without regenerating anything.
+            extra = p.with_name(f"{p.stem}.resources.md")
+            if extra.exists():
+                text = text.rstrip() + "\n\n" + extra.read_text(encoding="utf-8")
+            parts.append(text)
     return parts
 
 

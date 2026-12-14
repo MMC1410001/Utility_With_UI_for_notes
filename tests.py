@@ -444,6 +444,80 @@ def test_server_uses_env_model():
                 os.environ[k] = v
 
 
+def test_resources():
+    print("\nresources")
+    import io
+
+    from notesgen import assemble, coursetree, resources
+    from notesgen.manifest import Manifest
+    from notesgen.server.importer import _clean_resources
+
+    clean = _clean_resources([
+        {"kind": "file", "title": "Slides.pdf", "filename": "Slides.pdf", "size": 5,
+         "url": "https://att-c.udemycdn.com/a?Signature=x"},
+        {"kind": "file", "title": "Gone.zip", "url": "file:///etc/passwd"},
+        {"kind": "link", "title": "Repl", "url": "https://replit.com/@x"},
+        {"kind": "link", "title": "Bad", "url": "javascript:alert(1)"},
+        "junk",
+    ])
+    check("keeps https files and web links only",
+          [(r["kind"], r["url"]) for r in clean] == [
+              ("file", "https://att-c.udemycdn.com/a?Signature=x"), ("file", ""),
+              ("link", "https://replit.com/@x")], str(clean))
+
+    items = [
+        {"_class": "chapter", "title": "Day 1"},
+        {"_class": "lecture", "id": 11, "title": "Intro", "body": "hello " * 60,
+         "resources": clean},
+        {"_class": "lecture", "id": 12, "title": "Plain", "body": "hello " * 60},
+    ]
+    work = tmpdir()
+    root, _, _ = coursetree.write_tree("Course", items, work, lambda i: i.get("body"))
+    coursetree.mark_source(root, "my-course")
+    data = resources.load(root)
+    check("writes resources by lecture slug",
+          list(data) == ["01-Day 1/01-Intro"] and data["01-Day 1/01-Intro"]["lecture_id"] == 11,
+          str(list(data)))
+    check("discover ignores the resources file",
+          [l.slug for l in flatten(discover(root))] == ["01-Day 1/01-Intro", "01-Day 1/02-Plain"])
+
+    out = tmpdir()
+    manifest = Manifest(out / "manifest.json")
+    sections = discover(root)
+    calls = []
+
+    def opener(url, timeout):
+        calls.append(url)
+        return io.BytesIO(b"%PDF-1")
+
+    stats = resources.download(data, sections, out, manifest, opener=opener)
+    check("downloads files with a link, skips the rest",
+          (stats["downloaded"], stats["failed"]) == (1, 1), str(stats))
+    again = resources.download(data, sections, out, manifest, opener=opener)
+    check("never downloads twice", again["present"] == 1 and len(calls) == 1, str(again))
+
+    md_root = out / "md"
+    lec = sections[0].lectures[0]
+    note = md_root / lec.path.parent.name / f"{lec.path.stem}.md"
+    note.parent.mkdir(parents=True)
+    note.write_text("# 1.1 Intro\n\n### Summary\nnotes\n")
+    resources.write_sidecars(data, sections, md_root, out, root, manifest)
+    text = assemble.section_parts(md_root, sections[0])[0]
+    check("lecture gains a Resources block", "### Resources" in text, text)
+    check("downloaded file links to the local copy",
+          "[Slides.pdf](../resources/01-Day%201/01-Intro/Slides.pdf)" in text, text)
+    check("missing file points to the lecture on Udemy",
+          "https://www.udemy.com/course/my-course/learn/lecture/11" in text, text)
+    check("external link is listed as is", "[Repl](https://replit.com/@x)" in text, text)
+
+    manifest.record("__resource__/01-Day 1/01-Intro/Slides.pdf", url="https://drive.google.com/file/d/9/view")
+    resources.write_sidecars(data, sections, md_root, out, root, manifest)
+    text = assemble.section_parts(md_root, sections[0])[0]
+    check("uploaded file links to Drive", "https://drive.google.com/file/d/9/view" in text, text)
+    check("no Resources block for a lecture without any",
+          not (md_root / "01-Day 1" / "02-Plain.resources.md").exists())
+
+
 def main():
     print("notesgen tests")
     for fn in (
@@ -459,6 +533,7 @@ def main():
         test_routing,
         test_compare_summary,
         test_server_uses_env_model,
+        test_resources,
     ):
         fn()
 

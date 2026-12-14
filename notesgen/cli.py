@@ -462,6 +462,7 @@ def _run_options(args, wanted) -> "pipeline.RunOptions":
         glossary=getattr(args, "glossary", None),
         config_dir=Path(config_dir) if config_dir else None,
         keep_going=getattr(args, "keep_going", False),
+        resources=not getattr(args, "no_resources", False),
     )
 
 
@@ -654,6 +655,8 @@ def main(argv=None) -> int:
     p = sub.add_parser("run", help="generate, then build and export every format")
     common(p, generating=True, building=True, exporting=True)
     p.add_argument("--keep-going", action="store_true", help="build even if some lectures failed")
+    p.add_argument("--no-resources", action="store_true",
+                   help="do not download or list the instructor's files and links")
     p.add_argument("--no-docx", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--no-diagrams", action="store_true", help=argparse.SUPPRESS)
     p.add_argument(

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "notesgen capture",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Send a Udemy course's transcripts to your local notesgen server and get notes as PDF, HTML or a Google Doc.",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "alarms", "notifications"],

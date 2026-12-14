@@ -55,6 +55,31 @@ def _body_for(item: dict, fmt: str) -> str | None:
     return vtt_to_text(raw) or None
 
 
+def _clean_resources(value) -> list[dict]:
+    """Keep only well-formed resources. Files are fetched later by the server,
+    so only an https link is accepted for one; links are only ever listed."""
+    out: list[dict] = []
+    for res in value if isinstance(value, list) else []:
+        if not isinstance(res, dict) or res.get("kind") not in ("file", "link"):
+            continue
+        url = res.get("url") if isinstance(res.get("url"), str) else ""
+        title = str(res.get("title") or res.get("filename") or "")[:300]
+        if res["kind"] == "link":
+            if url.startswith(("https://", "http://")):
+                out.append({"kind": "link", "title": title or url, "url": url})
+            continue
+        size = res.get("size")
+        out.append({
+            "kind": "file",
+            "title": title or "file",
+            "filename": str(res.get("filename") or title or "file")[:200],
+            "size": size if isinstance(size, int) else None,
+            # A file with no usable link is still listed, as not downloaded.
+            "url": url if url.startswith("https://") else "",
+        })
+    return out
+
+
 def import_course(payload: dict, input_dir: Path) -> ImportResult:
     """Write the captured transcripts into `input_dir` as a course directory."""
     title = (payload.get("title") or "").strip()
@@ -85,10 +110,15 @@ def import_course(payload: dict, input_dir: Path) -> ImportResult:
     if not lectures:
         raise ImportError_("payload contains no lectures")
 
+    items = [i for i in items if isinstance(i, dict)]
+    for item in items:
+        if item.get("_class") == "lecture":
+            item["resources"] = _clean_resources(item.get("resources"))
+
     input_dir.mkdir(parents=True, exist_ok=True)
     root, written, missing = coursetree.write_tree(
         title,
-        [i for i in items if isinstance(i, dict)],
+        items,
         input_dir,
         lambda item: _body_for(item, fmt),
     )

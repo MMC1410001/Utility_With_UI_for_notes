@@ -27,8 +27,15 @@ TABLE_SEP = re.compile(r"^\s*\|[\s:|-]+\|\s*$")
 # asterisks (`**`*args`/`**kwargs` are conventions**`), so the bold branch has
 # to be able to swallow whole code spans rather than stopping at the first `*`.
 CODE_SPAN = r"`[^`]+`"
+# Only real targets count as links, so `funcs[0](3)` in prose stays text.
+LINK = r"\[[^\]\n]+\]\((?:https?://|\.{1,2}/)[^)\s]+\)"
+LINK_PARTS = re.compile(r"^\[([^\]\n]+)\]\(([^)\s]+)\)$")
+# A link span carries its text and target in one string, split by link_parts().
+LINK_SEP = "\x1f"
 INLINE = re.compile(
     r"("
+    rf"{LINK}"                                    # [text](https://...)
+    r"|"
     rf"\*\*(?=\S)(?:[^*`]|{CODE_SPAN})+?(?<=\S)\*\*"   # **bold**, may contain `code`
     rf"|__(?=\S)(?:[^_`]|{CODE_SPAN})+?(?<=\S)__"        # __bold__
     rf"|{CODE_SPAN}"                              # `code`
@@ -43,7 +50,7 @@ CALLOUT = "[!]"
 BlockKind = Literal[
     "heading", "code", "bullet", "number", "quote", "para", "table", "mermaid"
 ]
-InlineKind = Literal["text", "bold", "italic", "code", "boldcode"]
+InlineKind = Literal["text", "bold", "italic", "code", "boldcode", "link"]
 
 
 @dataclass
@@ -150,12 +157,18 @@ def parse_blocks(markdown: str, level_map: dict[int, int] | None = None) -> Iter
 
 
 def parse_inline(text: str) -> list[tuple[InlineKind, str]]:
-    """Split a line into (kind, text) spans for bold, italic, code and plain."""
+    """Split a line into (kind, text) spans for bold, italic, code, link and plain.
+
+    A link's span is its text and target joined by LINK_SEP; see link_parts().
+    """
     spans: list[tuple[InlineKind, str]] = []
     for token in INLINE.split(text):
         if not token:
             continue
-        if token.startswith("`") and token.endswith("`") and len(token) > 1:
+        link = LINK_PARTS.match(token)
+        if link:
+            spans.append(("link", f"{link.group(1)}{LINK_SEP}{link.group(2)}"))
+        elif token.startswith("`") and token.endswith("`") and len(token) > 1:
             spans.append(("code", token[1:-1]))
         elif (token.startswith("**") and token.endswith("**")) or (
             token.startswith("__") and token.endswith("__")
@@ -181,6 +194,22 @@ def _nested(inner: str, emphasis: InlineKind) -> list[tuple[InlineKind, str]]:
     return out
 
 
+def link_parts(span: str) -> tuple[str, str]:
+    """(text, target) of a "link" span from parse_inline()."""
+    text, _, target = span.partition(LINK_SEP)
+    return text, target
+
+
 def strip_inline(text: str) -> str:
-    """The line with all inline markup removed — for plain-text output."""
-    return "".join(t for _, t in parse_inline(text))
+    """The line with all inline markup removed — for plain-text output.
+
+    A link keeps its target, as "text (target)", since plain text has no other
+    way to carry it."""
+    out = []
+    for kind, span in parse_inline(text):
+        if kind == "link":
+            label, target = link_parts(span)
+            out.append(f"{label} ({target})")
+        else:
+            out.append(span)
+    return "".join(out)

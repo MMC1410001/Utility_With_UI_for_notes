@@ -16,15 +16,20 @@
   const CURRICULUM = (id) =>
     `https://www.udemy.com/api-2.0/courses/${id}/subscriber-curriculum-items/` +
     `?page_size=1000` +
-    `&fields[lecture]=id,title,object_index,asset` +
+    `&fields[lecture]=id,title,object_index,asset,supplementary_assets` +
     `&fields[chapter]=id,title,object_index` +
-    `&fields[asset]=captions,title,asset_type` +
+    `&fields[asset]=captions,title,asset_type,filename,external_url,file_size` +
     `&fields[caption]=id,locale_id,url,source`;
 
   const LECTURE = (courseId, lectureId) =>
     `https://www.udemy.com/api-2.0/users/me/subscribed-courses/${courseId}` +
     `/lectures/${lectureId}/?fields[lecture]=asset&fields[asset]=captions` +
     `&fields[caption]=id,locale_id,url,source`;
+
+  // A signed CDN link for one attached file, valid for a few hours.
+  const ASSET_URL = (courseId, lectureId, assetId) =>
+    `https://www.udemy.com/api-2.0/users/me/subscribed-courses/${courseId}` +
+    `/lectures/${lectureId}/supplementary-assets/${assetId}/?fields[asset]=download_urls`;
 
   const SUBSCRIBED =
     "https://www.udemy.com/api-2.0/users/me/subscribed-courses/" +
@@ -99,6 +104,30 @@
     return captions[0].url || null;
   }
 
+  /**
+   * The files and links attached to one lecture, in the shape the server
+   * stores (notesgen/resources.py). A file whose link cannot be resolved is
+   * still listed, so the notes can say where to find it.
+   */
+  async function resources(courseId, item) {
+    const out = [];
+    for (const a of item.supplementary_assets || []) {
+      if (a.asset_type === "ExternalLink") {
+        if (a.external_url) out.push({ kind: "link", title: a.title || a.external_url, url: a.external_url });
+        continue;
+      }
+      let url = "";
+      try {
+        const d = await api(ASSET_URL(courseId, item.id, a.id));
+        const first = Object.values(d.download_urls || {}).flat()[0];
+        url = (first && first.file) || "";
+      } catch (_) {}
+      out.push({ kind: "file", title: a.title || a.filename, filename: a.filename || a.title,
+                 size: a.file_size || null, url });
+    }
+    return out;
+  }
+
   function courseTitle() {
     const el =
       document.querySelector('[data-purpose="course-title"]') ||
@@ -129,6 +158,7 @@
         }
       }
       item.captionUrl = pickCaption(captions);
+      item.resources = await resources(id, item);
       done += 1;
       if (onProgress) onProgress(done, lectures.length);
     }

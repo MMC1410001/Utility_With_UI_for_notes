@@ -211,6 +211,7 @@ def _register(app: FastAPI) -> None:  # noqa: C901 - a route table reads better 
             split_sections=bool(payload.get("split_sections")),
             config_dir=app.state.config_dir,
             keep_going=bool(payload.get("keep_going")),
+            resources=not payload.get("no_resources"),
         )
         refetch = bool(payload.get("refetch"))
 

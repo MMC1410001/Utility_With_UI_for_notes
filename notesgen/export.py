@@ -14,7 +14,7 @@ from pathlib import Path
 from . import events
 from .assemble import MAX_WORDS_PER_DOC, Doc, collect
 from .discover import Section
-from .mdparse import CALLOUT, parse_blocks, parse_inline, strip_inline
+from .mdparse import CALLOUT, link_parts, parse_blocks, parse_inline, strip_inline
 
 FORMATS = ("html", "txt", "md")
 
@@ -129,6 +129,10 @@ def _inline_html(text: str) -> str:
             out.append(f"<em>{esc}</em>")
         elif kind == "code":
             out.append(f"<code>{esc}</code>")
+        elif kind == "link":
+            label, target = link_parts(span)
+            out.append(f'<a href="{_html.escape(target, quote=True)}" target="_blank" '
+                       f'rel="noopener">{_html.escape(label)}</a>')
         else:
             out.append(esc)
     return "".join(out)

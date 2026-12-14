@@ -229,8 +229,12 @@ def push_file(
     convert: bool,
     folder_name: str | None = None,
     key: str | None = None,
+    resumable: bool = False,
 ) -> str:
     """Upload any file to Drive, optionally converting it to a Google Doc.
+
+    `resumable=True` sends it in chunks; Drive refuses a single-request upload
+    over 5 MB, and a lecture's ZIP can be far bigger.
 
     `convert=False` keeps the file as-is, which is what the HTML page wants:
     the exported page embeds its diagrams and needs no JavaScript, so Drive
@@ -241,7 +245,8 @@ def push_file(
 
     key = key or f"__gdoc__/{title}"
     existing = manifest.entries.get(key, {}).get("doc_id")
-    media = MediaFileUpload(str(path), mimetype=mime, resumable=False)
+    media = MediaFileUpload(str(path), mimetype=mime, resumable=resumable,
+                            chunksize=8 * 1024 * 1024)
 
     if existing:
         try:

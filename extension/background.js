@@ -114,7 +114,10 @@ async function capture({ course, items }) {
       continue;
     }
     const vtt = item.captionUrl ? await fetchCaption(item.captionUrl) : null;
-    payload.push({ _class: "lecture", id: item.id, title: item.title, vtt });
+    payload.push({
+      _class: "lecture", id: item.id, title: item.title, vtt,
+      resources: item.resources || [],
+    });
     done += 1;
     if (done % 3 === 0 || done === lectures.length) {
       await setState({ done, total: lectures.length });
