@@ -27,3 +27,11 @@ dist/
 .pytest_cache/
 extension/*.zip
 node_modules/
+
+# Local tooling, not part of the project: graft's graph cache (regenerable
+# with `graft build`), its search rule, its MCP entry, and Claude Code's
+# per-machine settings, hooks and skills.
+/graft/
+/.ignore
+/.mcp.json
+/.claude/
