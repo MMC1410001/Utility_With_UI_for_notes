@@ -93,15 +93,17 @@ def sample(sections: list[Section], n: int, seed: int = 7) -> list[tuple[Section
 
 
 def _verdict(text: str) -> dict:
-    match = re.search(r"\{.*\}", text, re.S)
-    if not match:
-        raise ValueError(f"judge gave no JSON: {text[:200]}")
-    data = json.loads(match.group(0))
+    """The judge's verdicts. Read key by key, so a reason with stray quotes or
+    a reply cut short after the verdicts still counts."""
+    data = {}
     for key in CRITERIA:
-        if str(data.get(key, "")).strip().upper() not in ("A", "B", "EQUAL"):
-            raise ValueError(f"judge gave no verdict for {key}: {data}")
+        m = re.search(rf'"{key}"\s*:\s*"(A|B|equal)"', text, re.I)
+        if not m:
+            raise ValueError(f"judge gave no verdict for {key}: {text[:200]}")
+        data[key] = m.group(1)
+    m = re.search(r'"reason"\s*:\s*"(.*?)"\s*}', text, re.S)
+    data["reason"] = m.group(1) if m else ""
     return data
-
 
 def run(
     course: str,
@@ -235,7 +237,8 @@ def show(report: dict) -> None:
     print(f"  {'words below':>12} {'sampled':>8} {'gate ok':>8} {'light+':>7} "
           f"{'equal':>6} {'main+':>6}  safe")
     for b in report["bands"]:
-        print(f"  {b['below_words']:>12,} {b['sampled']:>8} {b['gate_passed']:>8} "
+        top = "any" if b["below_words"] >= BANDS[-1] else f"{b['below_words']:,}"
+        print(f"  {top:>12} {b['sampled']:>8} {b['gate_passed']:>8} "
               f"{b['light_better']:>7} {b['equal']:>6} {b['strong_better']:>6}  "
               f"{'yes' if b['safe'] else 'no'}")
     s = report["suggested_light_max_words"]

@@ -385,6 +385,11 @@ def test_compare_summary():
     lost = compare.summarise([row(500, "strong"), row(600, "equal")], light="s", strong="o")
     check("suggests 0 when the shortest band loses", lost["suggested_light_max_words"] == 0)
 
+    cut = '{"accuracy": "equal", "coverage": "A", "cheat_sheet": "A", "recall": "a", ' \
+          '"code": "B", "overall": "A", "reason": "A slips on `x` where the "instructor'
+    v = compare._verdict(cut)
+    check("reads verdicts from a reply cut short", (v["recall"], v["code"]) == ("a", "B"), str(v))
+
 
 def test_server_uses_env_model():
     print("\nserver model defaults")
