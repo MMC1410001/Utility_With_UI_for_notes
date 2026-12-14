@@ -5,7 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from . import engine, events, prompts
+from . import engine, events, prompts, quality
 from .providers import MissingCredential, ProviderUnavailable
 from .discover import STATUS_NO_TRANSCRIPT, Lecture, Section
 from .glossary import Glossary
@@ -34,13 +34,17 @@ def generate_lectures(
     glossary: Glossary,
     *,
     model: str = "sonnet",
+    light_model: str | None = None,
+    light_max_words: int = 0,
     workers: int = 3,
     force: bool = False,
     progress: events.Progress | None = None,
     should_cancel: events.ShouldCancel | None = None,
 ) -> dict:
     jobs: list[tuple[Section, Lecture, int]] = []
-    stats = {"generated": 0, "skipped": 0, "stubbed": 0, "failed": 0}
+    stats = {"generated": 0, "skipped": 0, "stubbed": 0, "failed": 0,
+             "light": 0, "escalated": 0}
+    routing = quality.Routing(model, light_model, light_max_words)
 
     for section in sections:
         for pos, lec in enumerate(section.lectures, start=1):
@@ -81,8 +85,7 @@ def generate_lectures(
         prompt = prompts.lecture_prompt(
             course, section, lec, pos, len(section.lectures), corrected
         )
-        result = engine.call(prompt, model=model)
-        return job, result, sum(hits.values())
+        return job, *write_lecture(prompt, lec.words, corrected, routing), sum(hits.values())
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {pool.submit(work, j): j for j in jobs}
@@ -92,7 +95,7 @@ def generate_lectures(
             done += 1
             events.check(should_cancel)
             try:
-                _, result, n_fixed = fut.result()
+                _, result, used, escalated, n_fixed = fut.result()
             except (MissingCredential, ProviderUnavailable):
                 # Configuration, not content: every remaining lecture would
                 # fail the same way, so stop now with the actionable message.
@@ -116,13 +119,41 @@ def generate_lectures(
                 glossary_fixes=n_fixed,
                 cost_usd=result.cost_usd,
                 duration_ms=result.duration_ms,
+                model=used,
+                escalated=escalated,
             )
             stats["generated"] += 1
-            print(f"  [{done}/{len(jobs)}] {lec.label}  ({n_fixed} term fixes)")
+            if routing.is_light(used):
+                stats["light"] += 1
+            stats["escalated"] += bool(escalated)
+            note = f", {used}" + (" after light model fell short" if escalated else "")
+            print(f"  [{done}/{len(jobs)}] {lec.label}  ({n_fixed} term fixes{note})")
             events.unit(progress, "lectures", done, len(jobs), lec.label,
                         cost_usd=result.cost_usd)
 
     return stats
+
+
+def write_lecture(prompt: str, words: int, transcript: str, routing: quality.Routing):
+    """Notes for one lecture: (result, model used, escalated).
+
+    A lecture routed to the light model is checked against floors measured on
+    the main model's own notes, and written again by the main model if it falls
+    short. The cost reported includes both calls.
+    """
+    chosen = routing.pick(words)
+    result = engine.call(prompt, model=chosen)
+    if not routing.is_light(chosen):
+        return result, chosen or engine.active()[1], False
+
+    problems = quality.check(result.text, words, transcript)
+    if not problems:
+        return result, chosen, False
+    print(f"    light model fell short ({'; '.join(problems)}), using {routing.model}")
+    retry = engine.call(prompt, model=routing.model)
+    retry.cost_usd += result.cost_usd
+    retry.duration_ms += result.duration_ms
+    return retry, routing.model or engine.active()[1], True
 
 
 def generate_rollups(

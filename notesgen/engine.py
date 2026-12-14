@@ -32,10 +32,18 @@ def ensure_available() -> str:
     return module.NAME
 
 
-def call(prompt: str, *, model: str | None = None, timeout: int = 600, attempts: int = 3) -> Result:
+def call(
+    prompt: str,
+    *,
+    model: str | None = None,
+    system: str | None = None,
+    timeout: int = 600,
+    attempts: int = 3,
+) -> Result:
     return providers.call(
         prompt,
         provider=_provider,
+        system=system,
         # An explicit per-call model wins, then the CLI's, then the provider
         # default. "sonnet" is a claude-cli alias, so it must not leak into an
         # API provider that has never heard of it.

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 import webbrowser
 from pathlib import Path
@@ -195,7 +196,12 @@ def _register(app: FastAPI) -> None:  # noqa: C901 - a route table reads better 
 
         opts = pipeline.RunOptions(
             outputs=wanted,
-            model=payload.get("model") or "sonnet",
+            # Same defaults as the command line, so a run started from the
+            # extension writes notes with the model .env asks for.
+            model=payload.get("model") or os.environ.get("NOTESGEN_MODEL") or "sonnet",
+            light_model=payload.get("light_model") or os.environ.get("NOTESGEN_MODEL_LIGHT") or None,
+            light_max_words=int(payload.get("light_max_words")
+                                or os.environ.get("NOTESGEN_LIGHT_MAX_WORDS") or 0),
             workers=int(payload.get("workers") or 3),
             force=bool(payload.get("force")),
             no_rollup=bool(payload.get("no_rollup")),

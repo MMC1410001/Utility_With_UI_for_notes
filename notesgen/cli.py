@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 from . import build as build_mod
+from . import compare as compare_mod
 from . import diagrams as diagrams_mod
 from . import engine
 from . import export as export_mod
@@ -111,7 +112,9 @@ def cmd_generate(args) -> int:
     print(f"\nGenerating notes for {name}")
     stats = gen.generate_lectures(
         name, sections, md_root, manifest, glossary,
-        model=args.model, workers=args.workers, force=args.force,
+        model=args.model, light_model=args.light_model,
+        light_max_words=args.light_max_words,
+        workers=args.workers, force=args.force,
     )
     print(f"\n  lectures: {stats}")
 
@@ -154,6 +157,24 @@ def cmd_diagram(args) -> int:
     )
     print(f"\n  diagrams: {stats}")
     return 1 if stats.get("failed") else 0
+
+
+def cmd_compare_models(args) -> int:
+    """Measure a light model against --model before routing lectures to it."""
+    course_dir, name, root, md_root, _, manifest_path = _paths(args)
+    sections = _select(discover(course_dir), args.section, args.only)
+    if not sections:
+        print("no lectures matched", file=sys.stderr)
+        return 1
+    out = Path(args.out) if args.out else root / "compare" / f"{args.light}-vs-{args.model}"
+    print(f"\nComparing models on {name}")
+    report = compare_mod.run(
+        name, sections, md_root, Manifest(manifest_path), out,
+        light=args.light, strong=args.model, n=args.sample, workers=args.workers,
+    )
+    compare_mod.show(report)
+    print(f"\n  notes and verdicts in {out}")
+    return 1 if report["failures"] else 0
 
 
 def cmd_build(args) -> int:
@@ -427,6 +448,8 @@ def _run_options(args, wanted) -> "pipeline.RunOptions":
     return pipeline.RunOptions(
         outputs=wanted,
         model=getattr(args, "model", "sonnet"),
+        light_model=getattr(args, "light_model", None),
+        light_max_words=getattr(args, "light_max_words", 0),
         workers=getattr(args, "workers", 3),
         force=getattr(args, "force", False),
         no_rollup=getattr(args, "no_rollup", False),
@@ -533,6 +556,19 @@ def main(argv=None) -> int:
             p.add_argument(
                 "--model", default=os.environ.get("NOTESGEN_MODEL") or "sonnet"
             )
+            p.add_argument(
+                "--light-model", default=os.environ.get("NOTESGEN_MODEL_LIGHT") or None,
+                help="a smaller model for short lectures, e.g. sonnet. Its notes are "
+                     "checked and rewritten by --model if they fall short. "
+                     "Defaults to $NOTESGEN_MODEL_LIGHT; off when unset.",
+            )
+            p.add_argument(
+                "--light-max-words", type=int,
+                default=int(os.environ.get("NOTESGEN_LIGHT_MAX_WORDS") or 0),
+                help="lectures up to this many transcript words go to --light-model "
+                     "(0 = never). Find a safe value with `compare-models`. "
+                     "Defaults to $NOTESGEN_LIGHT_MAX_WORDS.",
+            )
             p.add_argument("--workers", type=int, default=3)
             p.add_argument("--glossary", help="override glossary.yml")
             p.add_argument("--force", action="store_true", help="regenerate even if current")
@@ -568,6 +604,18 @@ def main(argv=None) -> int:
     )
     common(p, generating=True)
     p.set_defaults(func=cmd_diagram)
+
+    p = sub.add_parser(
+        "compare-models",
+        help="judge a light model against --model on a sample of lectures, "
+             "to choose a safe --light-max-words",
+    )
+    common(p, generating=True)
+    p.add_argument("--light", default=os.environ.get("NOTESGEN_MODEL_LIGHT") or "sonnet",
+                   help="the smaller model to test (default $NOTESGEN_MODEL_LIGHT, else sonnet)")
+    p.add_argument("--sample", type=int, default=24, help="lectures to compare")
+    p.add_argument("--out", help="where to write notes and verdicts")
+    p.set_defaults(func=cmd_compare_models)
 
     p = sub.add_parser("build", help="assemble .docx from generated Markdown")
     common(p, building=True)

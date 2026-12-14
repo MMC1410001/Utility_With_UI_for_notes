@@ -93,6 +93,8 @@ class CourseRun:
 class RunOptions:
     outputs: tuple[str, ...] = outputs_mod.DEFAULT
     model: str = "sonnet"
+    light_model: str | None = None
+    light_max_words: int = 0
     workers: int = 3
     force: bool = False
     no_rollup: bool = False
@@ -265,7 +267,9 @@ def _generate(course, sections, manifest, opts, result, progress, should_cancel)
     print(f"\nGenerating notes for {course.name}")
     stats = gen.generate_lectures(
         course.name, sections, course.md_root, manifest, glossary,
-        model=opts.model, workers=opts.workers, force=opts.force,
+        model=opts.model, light_model=opts.light_model,
+        light_max_words=opts.light_max_words,
+        workers=opts.workers, force=opts.force,
         progress=progress, should_cancel=should_cancel,
     )
     result.stats["lectures"] = stats

@@ -319,6 +319,7 @@ added for you — asking for `gdoc` builds the `.docx` it needs first.
 | `NOTESGEN_OUTPUTS` | what to produce (see the table above) |
 | `NOTESGEN_PROVIDER` | `claude-cli` / `anthropic` / `openai` / `gemini` |
 | `NOTESGEN_MODEL` | override the model |
+| `NOTESGEN_MODEL_LIGHT` / `NOTESGEN_LIGHT_MAX_WORDS` | a smaller model for short lectures (see [section 4](#a-smaller-model-for-short-lectures)) |
 | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` | API keys |
 | `NOTESGEN_OUTPUT` | where notes are written (default `./output`) |
 | `NOTESGEN_INPUT_DIR` | where zips are unpacked (default `./input`) |
@@ -487,6 +488,40 @@ run with `--provider gemini`.
 
 If you select a provider whose key is missing, the run stops immediately and
 tells you which variable to set — it does not fail 183 lectures one at a time.
+
+### A smaller model for short lectures
+
+A short lecture often does not need the largest model. You can send lectures up
+to a word limit to a smaller one (for example `sonnet` while `NOTESGEN_MODEL` is
+`opus`), without letting the notes get worse:
+
+- **Measure first.** `compare-models` writes notes for a sample of lectures with
+  both models, and the main model judges each pair blind against the transcript.
+  It reports, per lecture length, how often the smaller model was better, equal
+  or worse, and suggests the largest word limit at which it never lost.
+
+  ```bash
+  python3 -m notesgen compare-models -i "path/to/course" --model opus --light sonnet
+  ```
+
+- **Every result is checked.** Notes from the smaller model must have the four
+  sections, at least six recall questions, a length no shorter than nine in ten
+  notes from the main model for that transcript length, and code when the
+  transcript is full of it. If not, the main model writes that lecture again.
+
+- **Turn it on** with the suggested limit:
+
+  ```ini
+  NOTESGEN_MODEL_LIGHT=sonnet
+  NOTESGEN_LIGHT_MAX_WORDS=1499
+  ```
+
+  Section overviews, the course index and diagrams always use `NOTESGEN_MODEL`.
+  The manifest records which model wrote each lecture, and whether it had to be
+  rewritten.
+
+Leave `NOTESGEN_LIGHT_MAX_WORDS` empty to send every lecture to the main model.
+The web UI and the extension follow the same `.env` settings.
 
 ---
 
@@ -716,6 +751,7 @@ You can have both: `--outputs gdoc,drive-html` gives you an editable Google Doc
 | `push` | Publish to Google Docs | free |
 | `links` | Show where notes live (all courses if no `-i`) | free |
 | `run` | Everything above, in order | — |
+| `compare-models` | Judge a smaller model against `--model` on sample lectures | small |
 | `serve` | Run the local web UI | free |
 | `gdocs-auth` | Authorise Google Drive up front | free |
 | `setup` | Install optional extras | free |
@@ -742,6 +778,7 @@ Useful flags:
 | `--only "11-*/01-*"` | limit to matching lectures |
 | `--provider gemini` | pick the model backend |
 | `--model MODEL` | override the model |
+| `--light-model M --light-max-words N` | send lectures up to N words to M, checked |
 | `--workers 3` | parallel calls (default 3) |
 | `--force` | redo work already done |
 | `--no-diagrams`, `--no-docx`, `--no-images` | skip steps |
