@@ -689,7 +689,8 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     engine.configure(
         provider=getattr(args, "provider", None),
-        model=getattr(args, "model", None),
+        # `serve` has no --model; its jobs and status follow .env like the CLI.
+        model=getattr(args, "model", None) or os.environ.get("NOTESGEN_MODEL") or None,
     )
     try:
         return args.func(args)
