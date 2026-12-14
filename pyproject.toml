@@ -17,7 +17,7 @@ classifiers = [
   "Topic :: Education",
   "Topic :: Text Processing :: Markup",
 ]
-dependencies = ["pyyaml", "python-docx"]
+dependencies = ["pyyaml", "python-docx", "certifi"]
 
 [project.optional-dependencies]
 web   = ["fastapi>=0.110", "uvicorn[standard]>=0.27"]

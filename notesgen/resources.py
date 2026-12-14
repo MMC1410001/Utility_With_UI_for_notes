@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import ssl
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -70,8 +71,26 @@ def _files(data: dict, sections: list[Section]):
                     yield lec, res
 
 
+def _ssl_context() -> ssl.SSLContext:
+    """Verify downloads against certifi's CA bundle when it is installed.
+
+    The python.org builds for macOS ship without CA certificates until their
+    "Install Certificates" step is run, and then every HTTPS download fails
+    with CERTIFICATE_VERIFY_FAILED. certifi carries its own bundle.
+    """
+    try:
+        import certifi
+    except ImportError:
+        return ssl.create_default_context()
+    return ssl.create_default_context(cafile=certifi.where())
+
+
+def _urlopen(url: str, timeout: float):
+    return urllib.request.urlopen(url, timeout=timeout, context=_ssl_context())
+
+
 def download(data: dict, sections: list[Section], root: Path, manifest,
-             *, opener=urllib.request.urlopen) -> dict:
+             *, opener=_urlopen) -> dict:
     """Fetch every attached file not already on disk. Never raises per file."""
     stats = {"downloaded": 0, "present": 0, "failed": 0}
     for lec, res in _files(data, sections):
